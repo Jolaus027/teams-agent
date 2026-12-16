@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Teams Agent
+Comment=Important Teams messages, deadlines, replies and files
+Exec=teams-agent open
+TryExec=teams-agent
+Icon=teams-agent
+Categories=Education;Office;
+Keywords=teams;deadline;school;uniza;
+StartupWMClass=teams-agent

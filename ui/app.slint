@@ -1,0 +1,968 @@
+import { LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme, Press, Button, Chip, Tag, Segments, CardRow, Mark, Heading, Lead } from "theme.slint";
+
+export struct Nav { page: int, name: string, count: int, hot: bool }
+export struct Next { number: string, unit: string, title: string, meta: string, soon: bool }
+export struct Link { name: string, url: string }
+
+// Lists are flat: a row with a `header` starts a new group.
+export struct Row {
+    key: string, header: string, hint: string, first: bool, last: bool,
+    level: int, can-finish: bool, can-fold: bool, folded: bool,
+    id: int, title: string, time: string, subject: string, meta: string, tag: string,
+    excerpt: string, body: string, why: string, links: [Link], expanded: bool, done: bool,
+}
+export struct Due {
+    key: string, header: string, first: bool, last: bool,
+    id: int, level: int, title: string, when: string, subject: string, meta: string, snippet: string, open: bool, faded: bool, soon: bool,
+}
+export struct Reply {
+    key: string, id: int, title: string, time: string, incoming: string, text: string, note: string,
+    // 0 plain, 1 look at this, 2 error
+    tone: int, waiting: bool, sending: bool,
+}
+export struct ChatRow { key: string, first: bool, last: bool, name: string, mode: int }
+export struct SentRow { key: string, first: bool, last: bool, title: string, text: string, state: string }
+export struct FileRow { key: string, first: bool, last: bool, id: int, name: string, meta: string, local: bool, busy: bool }
+export struct ChannelRow { key: string, header: string, note: string, first: bool, last: bool, name: string, followed: bool }
+
+export struct TalkRow {
+    key: string,
+    // 0 the user, 1 the assistant, 2 a message to somebody, 3 something done, 4 yes or no, 5 a file
+    kind: int,
+    id: int, text: string, time: string, title: string, note: string,
+    // 0 plain, 1 good or look at this, 2 error
+    tone: int,
+    // When a planned message goes out, and whether the user agreed.
+    at: string, waiting: bool, busy: bool, local: bool,
+}
+export struct Plan { key: string, first: bool, last: bool, id: int, message: bool, text: string, when: string }
+
+export struct RuleRow { key: string, first: bool, last: bool, id: int, title: string, meta: string, on: bool, can-switch: bool }
+export struct FindingRow { key: string, first: bool, last: bool, item: int, title: string, note: string, meta: string }
+
+export struct ResultCell { label: string, value: string, changed: bool }
+export struct ResultRow {
+    key: string, header: string, first: bool, last: bool,
+    // `id` folds the log out, `file` opens the table.
+    id: int, file: int, title: string, meta: string, note: string, doubt: bool,
+    cells: [ResultCell], cell-width: length, is-log: bool, log: string, expanded: bool, local: bool,
+}
+
+export global Bridge {
+    // 0 inbox, 1 deadlines, 2 replies, 3 files, 4 channels, 5 assistant, 6 rules, 7 results
+    in property <int> page;
+    in property <[Nav]> nav;
+    in property <[string]> problems;
+    in property <string> messages-age;
+    in property <string> files-age;
+    in property <bool> syncing;
+    in property <bool> offline;
+    in property <bool> loading: true;
+    in property <string> toast;
+    in property <string> empty;
+
+    in-out property <string> search;
+    in property <[string]> subjects;
+    in property <string> subject;
+    in property <bool> show-done;
+    in property <bool> show-skipped;
+    in property <[Next]> next;
+    in property <[Row]> rows;
+    in property <[Due]> dues;
+    in property <[Reply]> replies;
+    in property <string> replies-lead;
+    in property <string> auto-lead;
+    in property <bool> paused;
+    in-out property <string> chat-search;
+    in property <[ChatRow]> chats;
+    in property <[SentRow]> sent;
+    in property <[FileRow]> files;
+    in property <[ChannelRow]> channels;
+    in property <[TalkRow]> talk;
+    in property <[Plan]> plans;
+    in property <bool> thinking;
+    in property <string> usage;
+    in-out property <string> question;
+    in property <[RuleRow]> rules;
+    in property <[FindingRow]> findings;
+    in property <[ResultRow]> results;
+    in property <string> check-text;
+    in property <bool> check-failed;
+    in property <bool> checking;
+    // Something new was said: scroll down once.
+    in-out property <bool> to-end;
+    // Row to bring into view once, from a notification.
+    in-out property <string> reveal;
+
+    callback go(int);
+    callback sync();
+    callback start-service();
+    callback filter();
+    callback pick-subject(string);
+    callback toggle-done();
+    callback toggle-skipped();
+    callback toggle(int);
+    callback finish(int);
+    callback finish-group(int);
+    callback open-teams(int);
+    callback open-link(string);
+    callback deadline(int, string);
+    callback edited(int, string);
+    callback send(int, string);
+    callback schedule(int, string);
+    callback hold(int);
+    callback discard(int);
+    callback set-mode(string, int);
+    callback toggle-paused();
+    callback open-file(int);
+    callback open-folder(int);
+    callback download(int);
+    callback follow(string, bool);
+    callback ask(string);
+    callback forget-talk();
+    callback rate(int, bool);
+    callback switch-rule(int, bool);
+    callback check();
+    callback show-item(int);
+    callback confirm(int, bool);
+    callback cancel-plan(int, bool);
+}
+
+// ───────────────────────────── Sidebar ─────────────────────────────
+
+component Sidebar inherits Rectangle {
+    width: 220px;
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 20px;
+        padding-bottom: 18px;
+        spacing: 20px;
+        HorizontalLayout {
+            padding-left: 8px;
+            spacing: 10px;
+            Image { source: @image-url("../packaging/teams-agent.svg"); width: 26px; height: 26px; }
+            Text { text: "Teams Agent"; color: Theme.ink; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            for item in Bridge.nav: Press {
+                property <bool> current: Bridge.page == item.page;
+                label: item.count > 0 ? "\{item.name}, \{item.count}" : item.name;
+                height: 38px;
+                border-radius: 8px;
+                border-width: self.focused ? 2px : 0px;
+                border-color: Theme.accent;
+                background: self.current || self.hover ? Theme.tint : transparent;
+                clicked => { Bridge.go(item.page); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text {
+                        text: item.name;
+                        color: Theme.ink;
+                        font-weight: current ? 600 : 400;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if item.count > 0: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: max(22px, number.preferred-width + 12px);
+                            height: 20px;
+                            border-radius: 10px;
+                            background: item.hot ? Theme.critical : Theme.line;
+                            number := Text {
+                                text: item.count;
+                                color: item.hot ? Theme.panel : Theme.ink;
+                                font-size: 12.5px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 8px;
+            for problem in Bridge.problems: Text { text: problem; color: Theme.critical; font-size: Theme.small; wrap: word-wrap; }
+            if !Bridge.offline && !Bridge.loading: Text { text: Bridge.syncing ? "Syncing…" : Bridge.messages-age; color: Theme.soft; font-size: Theme.small; }
+            if !Bridge.offline && !Bridge.loading: Text { text: Bridge.files-age; color: Theme.soft; font-size: Theme.small; }
+            HorizontalLayout {
+                alignment: start;
+                if Bridge.offline: Button { text: "Start the service"; main: true; clicked => { Bridge.start-service(); } }
+                if !Bridge.offline: Button { text: "Sync now"; enabled: !Bridge.syncing && !Bridge.loading; clicked => { Bridge.sync(); } }
+            }
+        }
+    }
+}
+
+// ───────────────────────────── Page frame ─────────────────────────────
+
+component Page inherits ScrollView {
+    in property <string> title;
+    in property <string> lead;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    VerticalLayout {
+        alignment: start;
+        padding: 32px;
+        padding-top: 24px;
+        padding-right: max(32px, root.visible-width - 1012px);
+        padding-bottom: 48px;
+        Text { text: root.title; color: Theme.ink; font-size: 24px; font-weight: 600; }
+        if root.lead != "": VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 14px;
+            Lead { text: root.lead; }
+        }
+        @children
+    }
+}
+
+component Filters inherits VerticalLayout {
+    in property <string> placeholder;
+    in property <string> extra;
+    in property <bool> extra-on;
+    callback extra-clicked;
+    padding-top: 12px;
+    padding-bottom: 4px;
+    spacing: 10px;
+    LineEdit {
+        placeholder-text: root.placeholder;
+        text <=> Bridge.search;
+        height: 34px;
+        edited => { Bridge.filter(); }
+    }
+    FlexboxLayout {
+        spacing: 8px;
+        alignment: start;
+        Chip { text: "All"; checked: Bridge.subject == ""; clicked => { Bridge.pick-subject(""); } }
+        for name in Bridge.subjects: Chip { text: name; checked: Bridge.subject == name; clicked => { Bridge.pick-subject(name); } }
+        Chip { text: root.extra; checked: root.extra-on; clicked => { root.extra-clicked(); } }
+    }
+}
+
+component Empty inherits VerticalLayout {
+    in property <string> text;
+    padding-top: 20px;
+    padding-bottom: 12px;
+    Text { text: root.text; color: Theme.soft; wrap: word-wrap; }
+}
+
+// Text of other people that can be selected and copied.
+component Reading inherits TextInput {
+    read-only: true;
+    single-line: false;
+    wrap: word-wrap;
+    color: Theme.ink;
+    selection-background-color: Theme.accent;
+    selection-foreground-color: Theme.accent-ink;
+}
+
+// ───────────────────────────── Inbox ─────────────────────────────
+
+component NextCard inherits Press {
+    in property <Next> next;
+    label: "\{next.title}, \{next.meta}";
+    border-radius: Theme.radius;
+    border-width: self.focused ? 2px : 1px;
+    border-color: self.hover || self.focused ? Theme.accent : Theme.line;
+    background: Theme.panel;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            width: 56px;
+            alignment: center;
+            Text { text: next.number; color: next.soon ? Theme.critical : Theme.ink; font-size: 25px; font-weight: 700; horizontal-alignment: center; }
+            Text { text: next.unit; color: Theme.soft; font-size: 12px; horizontal-alignment: center; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: next.title; color: Theme.ink; font-weight: 600; font-size: 14px; wrap: word-wrap; overflow: elide; max-lines: 2; }
+            Text { text: next.meta; color: Theme.soft; font-size: 12.5px; wrap: word-wrap; overflow: elide; max-lines: 2; }
+        }
+    }
+}
+
+component NextCards inherits Rectangle {
+    property <length> gap: 10px;
+    property <int> columns: max(1, floor((self.width + gap) / (250px + gap)));
+    property <length> card: (self.width - (columns - 1) * gap) / columns;
+    height: ceil(Bridge.next.length / columns) * (96px + gap) - gap;
+    for next[i] in Bridge.next: NextCard {
+        x: mod(i, root.columns) * (root.card + root.gap);
+        y: floor(i / root.columns) * (96px + root.gap);
+        width: root.card;
+        height: 96px;
+        next: next;
+        clicked => { Bridge.go(1); }
+    }
+}
+
+component Message inherits CardRow {
+    in property <Row> entry;
+    first: entry.first;
+    last: entry.last;
+    hover: head.hover && !entry.expanded;
+    if head.focused: Rectangle { border-width: 2px; border-color: Theme.accent; border-radius: 6px; }
+    Mark { level: entry.level; }
+    VerticalLayout {
+        opacity: entry.done ? 0.65 : 1;
+        head := Press {
+            label: "\{entry.title}, \{entry.subject}, \{entry.meta}, \{entry.time}";
+            accessible-expandable: true;
+            accessible-expanded: entry.expanded;
+            clicked => { Bridge.toggle(entry.id); }
+            VerticalLayout {
+                padding: 11px;
+                padding-left: 21px;
+                padding-right: 14px;
+                spacing: 3px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    Text { text: entry.title; color: Theme.ink; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: start; padding-top: 2px; Text { text: entry.time; color: Theme.soft; font-size: Theme.small; horizontal-stretch: 0; } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: entry.subject; color: Theme.ink; font-size: Theme.small; font-weight: 600; horizontal-stretch: 0; vertical-alignment: center; }
+                    Text { text: entry.meta; color: Theme.soft; font-size: Theme.small; overflow: elide; vertical-alignment: center; horizontal-stretch: entry.tag == "" ? 1 : 0; }
+                    if entry.tag != "": Tag { text: entry.tag; }
+                    if entry.tag != "": Rectangle { horizontal-stretch: 1; }
+                }
+                if !entry.expanded && entry.excerpt != "": Text { text: entry.excerpt; color: Theme.soft; wrap: word-wrap; overflow: elide; max-lines: 2; }
+            }
+        }
+        if entry.expanded: VerticalLayout {
+            padding-left: 21px;
+            padding-right: 18px;
+            padding-bottom: 14px;
+            spacing: 12px;
+            Reading { text: entry.body; }
+            if entry.links.length > 0: VerticalLayout {
+                spacing: 4px;
+                for link in entry.links: HorizontalLayout {
+                    alignment: start;
+                    press := Press {
+                        label: link.name;
+                        clicked => { Bridge.open-link(link.url); }
+                        HorizontalLayout {
+                            Text { text: link.name; color: Theme.accent; overflow: elide; font-weight: press.focused || press.hover ? 600 : 400; }
+                        }
+                    }
+                }
+            }
+            Text { text: entry.why; color: Theme.soft; font-size: Theme.small; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Button { text: entry.done ? "Move to inbox" : "Done"; main: true; clicked => { Bridge.finish(entry.id); } }
+                Button { text: "Open in Teams"; clicked => { Bridge.open-teams(entry.id); } }
+                if entry.level > 0: Button { text: "More important"; quiet: true; clicked => { Bridge.rate(entry.id, true); } }
+                if entry.level < 3: Button { text: "Less important"; quiet: true; clicked => { Bridge.rate(entry.id, false); } }
+            }
+        }
+    }
+}
+
+component Inbox inherits Page {
+    title: "Inbox";
+    if Bridge.next.length > 0: VerticalLayout {
+        padding-top: 14px;
+        NextCards { }
+    }
+    Filters {
+        placeholder: "Search messages";
+        extra: "Done and filtered";
+        extra-on: Bridge.show-done;
+        extra-clicked => { Bridge.toggle-done(); }
+    }
+    for row in Bridge.rows: VerticalLayout {
+        if row.header != "": Heading {
+            text: row.header;
+            hint: row.hint;
+            if row.can-fold: VerticalLayout { alignment: center; Button { text: row.folded ? "Show" : "Hide"; quiet: true; clicked => { Bridge.toggle(row.id); } } }
+            if row.can-finish: VerticalLayout { alignment: center; Button { text: "Mark all done"; quiet: true; clicked => { Bridge.finish-group(row.level); } } }
+        }
+        if row.header == "": message := Message {
+            entry: row;
+            // A notification was clicked: scroll here once the layout is known.
+            Timer {
+                running: Bridge.reveal != "" && Bridge.reveal == row.key;
+                interval: 60ms;
+                triggered => {
+                    Bridge.reveal = "";
+                    root.content-y = min(0px, max(root.visible-height - root.content-height, root.content-y - (message.absolute-position.y - 90px)));
+                }
+            }
+        }
+    }
+    if Bridge.empty != "": Empty { text: Bridge.empty; }
+}
+
+// ───────────────────────────── Deadlines ─────────────────────────────
+
+component DueRow inherits CardRow {
+    in property <Due> due;
+    first: due.first;
+    last: due.last;
+    Mark { level: due.level; }
+    VerticalLayout {
+        opacity: due.faded ? 0.65 : 1;
+        padding: 11px;
+        padding-left: 21px;
+        padding-right: 14px;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 14px;
+            Text { text: due.title; color: Theme.ink; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
+            VerticalLayout { alignment: start; padding-top: 2px; Text { text: due.when; color: due.soon ? Theme.critical : Theme.soft; font-size: Theme.small; } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: due.subject; color: Theme.ink; font-size: Theme.small; font-weight: 600; horizontal-stretch: 0; }
+            Text { text: due.meta; color: Theme.soft; font-size: Theme.small; overflow: elide; horizontal-stretch: 1; }
+        }
+        if due.snippet != "": Text { text: due.snippet; color: Theme.soft; wrap: word-wrap; overflow: elide; max-lines: 2; }
+        HorizontalLayout {
+            padding-top: 6px;
+            alignment: start;
+            spacing: 6px;
+            if due.open: Button { text: "Done"; clicked => { Bridge.deadline(due.id, "done"); } }
+            if due.open: Button { text: "Not a deadline"; quiet: true; clicked => { Bridge.deadline(due.id, "dismissed"); } }
+            if !due.open: Button { text: "Reopen"; quiet: true; clicked => { Bridge.deadline(due.id, "open"); } }
+        }
+    }
+}
+
+component Deadlines inherits Page {
+    title: "Deadlines";
+    lead: "Collected from posts and from assignment documents. Check the source before you rely on a date.";
+    if Bridge.empty != "": Empty { text: Bridge.empty; }
+    for due in Bridge.dues: VerticalLayout {
+        if due.header != "": Heading { text: due.header; }
+        if due.header == "": DueRow { due: due; }
+    }
+}
+
+// ───────────────────────────── Replies ─────────────────────────────
+
+component ReplyCard inherits Rectangle {
+    in property <Reply> reply;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.radius;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: reply.title; color: Theme.ink; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+            Text { text: reply.time; color: Theme.soft; font-size: Theme.small; vertical-alignment: center; }
+        }
+        Rectangle {
+            background: Theme.ground;
+            border-radius: 8px;
+            VerticalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                padding-right: 12px;
+                Reading { text: reply.incoming; }
+            }
+        }
+        area := TextEdit {
+            height: 92px;
+            text: reply.text;
+            wrap: word-wrap;
+            enabled: !reply.sending;
+            accessible-label: "Reply to \{reply.title}";
+            edited(text) => { Bridge.edited(reply.id, text); }
+            changed has-focus => { if self.has-focus && reply.waiting { Bridge.hold(reply.id); } }
+        }
+        if reply.note != "": Text {
+            text: reply.note;
+            color: reply.tone == 2 ? Theme.critical : reply.tone == 1 ? Theme.high : Theme.soft;
+            font-size: Theme.small;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            // Sends what is on the screen.
+            Button { text: reply.sending ? "Sending…" : "Send"; main: true; enabled: !reply.sending; clicked => { Bridge.send(reply.id, area.text); } }
+            if reply.waiting: Button { text: "Don't send"; clicked => { Bridge.hold(reply.id); } }
+            Button { text: "Discard"; quiet: true; enabled: !reply.sending; clicked => { Bridge.discard(reply.id); } }
+        }
+    }
+}
+
+component Replies inherits Page {
+    title: "Replies";
+    lead: Bridge.replies-lead;
+    if Bridge.replies.length == 0: Empty { text: "You have answered everything."; }
+    for reply in Bridge.replies: VerticalLayout { padding-bottom: 12px; ReplyCard { reply: reply; } }
+    Heading { text: "Who may get automatic replies"; }
+    Lead { text: Bridge.auto-lead; }
+    HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        LineEdit { placeholder-text: "Find a chat"; text <=> Bridge.chat-search; height: 34px; horizontal-stretch: 1; edited => { Bridge.filter(); } }
+        VerticalLayout {
+            alignment: center;
+            Button { text: Bridge.paused ? "Resume automatic replies" : "Pause all automatic replies"; checked: Bridge.paused; clicked => { Bridge.toggle-paused(); } }
+        }
+    }
+    for chat in Bridge.chats: CardRow {
+        first: chat.first;
+        last: chat.last;
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 14px;
+            padding-right: 12px;
+            spacing: 12px;
+            Text { text: chat.name; color: Theme.ink; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            Segments { label: "Replies in \{chat.name}"; options: ["Off", "Ask me", "Auto"]; current: chat.mode; loud: 2; chosen(i) => { Bridge.set-mode(chat.key, i); } }
+        }
+    }
+    if Bridge.sent.length > 0: Heading { text: "Sent"; }
+    for sent in Bridge.sent: CardRow {
+        first: sent.first;
+        last: sent.last;
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 14px;
+            VerticalLayout {
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text { text: sent.title; color: Theme.ink; font-weight: 600; overflow: elide; }
+                Text { text: sent.text; color: Theme.soft; font-size: Theme.small; wrap: word-wrap; }
+            }
+            Text { text: sent.state; color: Theme.soft; font-size: Theme.small; vertical-alignment: center; }
+        }
+    }
+}
+
+// ───────────────────────────── Files ─────────────────────────────
+
+component Files inherits Page {
+    title: "Files";
+    lead: "Course files of this semester, sorted into your Nextcloud folders. Your own files are never replaced.";
+    Filters {
+        placeholder: "Search files";
+        extra: "Show skipped";
+        extra-on: Bridge.show-skipped;
+        extra-clicked => { Bridge.toggle-skipped(); }
+    }
+    Rectangle { height: 12px; }
+    if Bridge.empty != "": Empty { text: Bridge.empty; }
+    for file in Bridge.files: CardRow {
+        first: file.first;
+        last: file.last;
+        HorizontalLayout {
+            padding: 9px;
+            padding-left: 14px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 1px;
+                alignment: center;
+                Text { text: file.name; color: Theme.ink; font-weight: 600; overflow: elide; }
+                Text { text: file.meta; color: Theme.soft; font-size: Theme.small; wrap: word-wrap; }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 4px;
+                    if file.local: Button { text: "Open"; clicked => { Bridge.open-file(file.id); } }
+                    if file.local: Button { text: "Folder"; quiet: true; clicked => { Bridge.open-folder(file.id); } }
+                    if !file.local: Button { text: file.busy ? "Downloading…" : "Download"; enabled: !file.busy; clicked => { Bridge.download(file.id); } }
+                }
+            }
+        }
+    }
+}
+
+// ───────────────────────────── Channels ─────────────────────────────
+
+component Channels inherits Page {
+    title: "Channels";
+    lead: "New teams and channels are followed on their own. Hiding a team or a channel in Teams stops it. Here you can decide differently for a channel.";
+    for channel in Bridge.channels: VerticalLayout {
+        if channel.header != "": VerticalLayout {
+            padding-bottom: 8px;
+            Heading { text: channel.header; }
+            Text { text: channel.note; color: Theme.soft; font-size: Theme.small; }
+        }
+        if channel.header == "": CardRow {
+            first: channel.first;
+            last: channel.last;
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 14px;
+                padding-right: 12px;
+                spacing: 12px;
+                Text { text: channel.name; color: Theme.ink; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                Segments { label: channel.name; options: ["Follow", "Ignore"]; current: channel.followed ? 0 : 1; chosen(i) => { Bridge.follow(channel.key, i == 0); } }
+            }
+        }
+    }
+}
+
+// ───────────────────────────── Assistant ─────────────────────────────
+
+// A message to somebody. It goes out only with the button.
+component MessageCard inherits Rectangle {
+    in property <TalkRow> card;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.radius;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        Text { text: card.title; color: Theme.ink; font-weight: 600; overflow: elide; }
+        area := TextEdit {
+            height: 84px;
+            text: card.text;
+            wrap: word-wrap;
+            enabled: !card.busy;
+            accessible-label: card.title;
+            edited(text) => { Bridge.edited(card.id, text); }
+            changed has-focus => { if self.has-focus && card.waiting { Bridge.hold(card.id); } }
+        }
+        if card.note != "": Text {
+            text: card.note;
+            color: card.tone == 2 ? Theme.critical : card.tone == 1 ? Theme.high : Theme.soft;
+            font-size: Theme.small;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            if card.at != "" && !card.waiting: Button { text: "Send on \{card.at}"; main: true; enabled: !card.busy; clicked => { Bridge.schedule(card.id, area.text); } }
+            if !card.waiting: Button { text: card.busy ? "Sending…" : card.at == "" ? "Send" : "Send now"; main: card.at == ""; enabled: !card.busy; clicked => { Bridge.send(card.id, area.text); } }
+            if card.waiting: Button { text: "Don't send"; clicked => { Bridge.hold(card.id); } }
+            Button { text: "Discard"; quiet: true; enabled: !card.busy; clicked => { Bridge.discard(card.id); } }
+        }
+    }
+}
+
+component Dot inherits VerticalLayout {
+    in property <int> tone;
+    in property <length> down;
+    padding-top: 7px + root.down;
+    alignment: start;
+    Rectangle {
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.tone == 2 ? Theme.critical : root.tone == 1 ? Theme.accent : Theme.low-mark;
+    }
+}
+
+component Assistant inherits VerticalLayout {
+    property <bool> show-plans;
+    property <length> side: max(32px, self.width - 1012px);
+    VerticalLayout {
+        padding-left: 32px;
+        padding-right: root.side;
+        padding-top: 24px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Assistant"; color: Theme.ink; font-size: 24px; font-weight: 600; horizontal-stretch: 1; }
+            if Bridge.plans.length > 0: Button { text: "Planned (\{Bridge.plans.length})"; checked: root.show-plans; clicked => { root.show-plans = !root.show-plans; } }
+            if Bridge.talk.length > 0: Button { text: "Clear chat"; quiet: true; enabled: !Bridge.thinking; clicked => { Bridge.forget-talk(); } }
+        }
+        if root.show-plans && Bridge.plans.length > 0: ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            height: min(220px, list.preferred-height);
+            content-width: self.visible-width;
+            list := VerticalLayout {
+                alignment: start;
+                for plan in Bridge.plans: CardRow {
+                    first: plan.first;
+                    last: plan.last;
+                    HorizontalLayout {
+                        padding: 8px;
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text { text: plan.text; color: Theme.ink; overflow: elide; }
+                            Text { text: plan.when; color: Theme.soft; font-size: Theme.small; overflow: elide; }
+                        }
+                        VerticalLayout { alignment: center; Button { text: "Cancel"; quiet: true; accessible-label: "Cancel \{plan.text}"; clicked => { Bridge.cancel-plan(plan.id, plan.message); } } }
+                    }
+                }
+            }
+        }
+    }
+    view := ScrollView {
+        vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        Timer {
+            running: Bridge.to-end;
+            interval: 60ms;
+            triggered => {
+                Bridge.to-end = false;
+                view.content-y = min(0px, view.visible-height - view.content-height);
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            padding-left: 32px;
+            padding-right: root.side;
+            padding-bottom: 8px;
+            spacing: 10px;
+            if Bridge.talk.length == 0: VerticalLayout {
+                padding-top: 6px;
+                spacing: 12px;
+                Lead { text: "Ask about your messages, deadlines and files, or let it write to somebody, remind you, watch for a message, or change something in this app. Nothing goes out in Teams before you press Send."; }
+                for example in ["What do I have to hand in this week?", "Who is waiting for an answer from me?", "What was new in my subjects today?"]: HorizontalLayout {
+                    alignment: start;
+                    Chip { text: example; clicked => { Bridge.ask(example); } }
+                }
+            }
+            for row in Bridge.talk: VerticalLayout {
+                if row.kind == 0: HorizontalLayout {
+                    padding-top: 10px;
+                    Rectangle { horizontal-stretch: 1; min-width: 80px; }
+                    Rectangle {
+                        background: Theme.tint;
+                        border-radius: Theme.radius;
+                        horizontal-stretch: 0;
+                        VerticalLayout {
+                            padding: 9px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            Text { text: row.text; color: Theme.ink; wrap: word-wrap; }
+                        }
+                    }
+                }
+                if row.kind == 1: Reading { text: row.text; }
+                if row.kind == 2: MessageCard { card: row; }
+                if row.kind >= 3: HorizontalLayout {
+                    spacing: 10px;
+                    // Level with the buttons, where there are any.
+                    property <length> down: row.kind == 3 ? 0px : 6px;
+                    Dot { tone: row.tone; down: parent.down; }
+                    VerticalLayout {
+                        padding-top: parent.down;
+                        horizontal-stretch: 1;
+                        Text { text: row.text; color: row.kind == 3 ? Theme.soft : Theme.ink; wrap: word-wrap; }
+                    }
+                    if row.kind == 4: Button { text: row.busy ? "Working…" : "Yes"; main: true; enabled: !row.busy; accessible-label: "Yes, \{row.text}"; clicked => { Bridge.confirm(row.id, true); } }
+                    if row.kind == 4: Button { text: "No"; enabled: !row.busy; accessible-label: "No, \{row.text}"; clicked => { Bridge.confirm(row.id, false); } }
+                    if row.kind == 5 && row.local: Button { text: "Open"; clicked => { Bridge.open-file(row.id); } }
+                    if row.kind == 5 && row.local: Button { text: "Folder"; quiet: true; clicked => { Bridge.open-folder(row.id); } }
+                    if row.kind == 5 && !row.local: Button { text: row.busy ? "Downloading…" : "Download"; enabled: !row.busy; clicked => { Bridge.download(row.id); } }
+                }
+            }
+            if Bridge.thinking: Text { text: "Working on it…"; color: Theme.soft; }
+        }
+    }
+    VerticalLayout {
+        padding-left: 32px;
+        padding-right: root.side;
+        padding-top: 10px;
+        padding-bottom: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 10px;
+            field := TextEdit {
+                height: 64px;
+                horizontal-stretch: 1;
+                placeholder-text: "Write to the assistant. Enter sends, Shift+Enter starts a new line.";
+                accessible-label: "Question for the assistant";
+                text <=> Bridge.question;
+                wrap: word-wrap;
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.Return && !event.modifiers.shift {
+                        Bridge.ask(self.text);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            VerticalLayout { alignment: end; Button { text: "Ask"; main: true; enabled: !Bridge.thinking && field.text != ""; clicked => { Bridge.ask(field.text); } } }
+        }
+        Text { text: Bridge.usage; color: Theme.soft; font-size: 12px; wrap: word-wrap; }
+    }
+}
+
+// ───────────────────────────── Rules ─────────────────────────────
+
+component Rules inherits Page {
+    title: "Rules";
+    lead: "Messages are ranked by fixed rules, without a model. Once a day a small model looks for what they overlooked. From its findings, and from your own corrections in the inbox, a better model writes new rules. A new rule is tested on your old messages before it is used, and you can switch it off here.";
+    HorizontalLayout {
+        spacing: 12px;
+        Text { text: Bridge.check-text; color: Bridge.check-failed ? Theme.critical : Theme.ink; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; Button { text: Bridge.checking ? "Checking…" : "Check now"; enabled: !Bridge.checking; clicked => { Bridge.check(); } } }
+    }
+    Heading { text: "Learned rules"; }
+    if Bridge.rules.length == 0: Text { text: "None yet. They appear after the first mistake."; color: Theme.soft; }
+    for rule in Bridge.rules: CardRow {
+        first: rule.first;
+        last: rule.last;
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 14px;
+            padding-right: 12px;
+            spacing: 14px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+                Text { text: rule.title; color: rule.on ? Theme.ink : Theme.soft; wrap: word-wrap; }
+                Text { text: rule.meta; color: Theme.soft; font-size: Theme.small; wrap: word-wrap; }
+            }
+            if rule.can-switch: VerticalLayout {
+                alignment: center;
+                Segments { label: rule.title; options: ["On", "Off"]; current: rule.on ? 0 : 1; chosen(i) => { Bridge.switch-rule(rule.id, i == 0); } }
+            }
+        }
+    }
+    if Bridge.findings.length > 0: Heading { text: "Mistakes found"; }
+    for finding in Bridge.findings: CardRow {
+        first: finding.first;
+        last: finding.last;
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 14px;
+            padding-right: 12px;
+            spacing: 14px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+                Text { text: finding.title; color: Theme.ink; font-weight: 600; wrap: word-wrap; }
+                if finding.note != "": Text { text: finding.note; color: Theme.ink; wrap: word-wrap; }
+                Text { text: finding.meta; color: Theme.soft; font-size: Theme.small; wrap: word-wrap; }
+            }
+            if finding.item > 0: VerticalLayout { alignment: center; Button { text: "Show"; accessible-label: "Show \{finding.title}"; clicked => { Bridge.show-item(finding.item); } } }
+        }
+    }
+}
+
+// ───────────────────────────── Results ─────────────────────────────
+
+// Cells of the same width, in as many lines as it takes.
+component Cells inherits Rectangle {
+    in property <[ResultCell]> cells;
+    in property <length> cell-width;
+    property <int> columns: max(1, floor(self.width / root.cell-width));
+    height: ceil(root.cells.length / root.columns) * 46px;
+    for cell[i] in root.cells: Rectangle {
+        x: mod(i, root.columns) * root.cell-width;
+        y: floor(i / root.columns) * 46px;
+        width: root.cell-width - 6px;
+        height: 40px;
+        border-radius: 6px;
+        background: cell.changed ? Theme.tint : transparent;
+        accessible-role: text;
+        accessible-label: "\{cell.label} \{cell.value}";
+        Text { x: 5px; y: 2px; width: parent.width - 8px; text: cell.label; color: Theme.soft; font-size: Theme.small; overflow: elide; }
+        Text { x: 5px; y: 19px; width: parent.width - 8px; text: cell.value; color: Theme.ink; font-weight: 600; overflow: elide; }
+    }
+}
+
+component Results inherits Page {
+    title: "Results";
+    lead: "Your own rows in the tables and check logs that teachers share, found on this computer by your student number or name. Only the assistant sees them, when you ask it something.";
+    if Bridge.empty != "": Empty { text: Bridge.empty; }
+    for row in Bridge.results: VerticalLayout {
+        if row.header != "": Heading { text: row.header; }
+        if row.header == "": CardRow {
+            first: row.first;
+            last: row.last;
+            VerticalLayout {
+                padding: 11px;
+                padding-left: 14px;
+                padding-right: 12px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        alignment: center;
+                        Text { text: row.title; color: Theme.ink; font-weight: 600; overflow: elide; }
+                        Text { text: row.meta; color: Theme.soft; font-size: Theme.small; wrap: word-wrap; }
+                        if row.note != "": Text { text: row.note; color: row.doubt ? Theme.high : Theme.ink; font-size: Theme.small; wrap: word-wrap; }
+                    }
+                    if row.is-log: VerticalLayout { alignment: center; Button { text: row.expanded ? "Hide log" : "Show log"; accessible-label: "\{self.text} \{row.title}"; clicked => { Bridge.toggle(row.id); } } }
+                    if !row.is-log && row.local: VerticalLayout { alignment: center; Button { text: "Open"; accessible-label: "Open \{row.title}"; clicked => { Bridge.open-file(row.file); } } }
+                }
+                if row.cells.length > 0: Cells { cells: row.cells; cell-width: row.cell-width; }
+                if row.expanded: Reading { text: row.log; font-family: "Noto Sans Mono"; font-size: 12.5px; }
+            }
+        }
+    }
+}
+
+// ───────────────────────────── Window ─────────────────────────────
+
+export component MainWindow inherits Window {
+    title: "Teams Agent";
+    icon: @image-url("../packaging/teams-agent.svg");
+    preferred-width: 1180px;
+    preferred-height: 820px;
+    min-width: 680px;
+    min-height: 440px;
+    background: Theme.ground;
+    default-font-size: 15px;
+    default-font-family: "Noto Sans";
+    HorizontalLayout {
+        Sidebar { }
+        Rectangle {
+            horizontal-stretch: 1;
+            if Bridge.loading: Text { text: Bridge.offline ? "The service is not running." : "Loading…"; color: Theme.soft; }
+            if !Bridge.loading && Bridge.page == 0: Inbox { width: 100%; height: 100%; }
+            if !Bridge.loading && Bridge.page == 1: Deadlines { width: 100%; height: 100%; }
+            if !Bridge.loading && Bridge.page == 2: Replies { width: 100%; height: 100%; }
+            if !Bridge.loading && Bridge.page == 3: Files { width: 100%; height: 100%; }
+            if !Bridge.loading && Bridge.page == 4: Channels { width: 100%; height: 100%; }
+            if !Bridge.loading && Bridge.page == 5: Assistant { width: 100%; height: 100%; }
+            if !Bridge.loading && Bridge.page == 6: Rules { width: 100%; height: 100%; }
+            if !Bridge.loading && Bridge.page == 7: Results { width: 100%; height: 100%; }
+        }
+    }
+    if Bridge.toast != "": Rectangle {
+        // In the middle of the page, next to the sidebar.
+        x: 220px + (parent.width - 220px - self.width) / 2;
+        y: parent.height - self.height - 24px;
+        width: min(560px, parent.width - 260px, message.preferred-width + 36px);
+        height: message.preferred-height + 20px;
+        border-radius: 9px;
+        background: Theme.ink;
+        message := Text {
+            x: 18px;
+            width: parent.width - 36px;
+            text: Bridge.toast;
+            color: Theme.ground;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+}

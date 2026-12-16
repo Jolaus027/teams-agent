@@ -1,0 +1,105 @@
+# Teams Agent configuration. Restart the service after a change:
+#   systemctl --user restart teams-agent
+
+# First day of the semester. Older messages and files are ignored.
+since = "2026-09-01"
+
+# MCP server of Rusty Teams (Settings > MCP). The token is read from its local data at run time.
+mcp_url = "http://127.0.0.1:40615/mcp"
+
+# SharePoint host and the debug port of the browser that Rusty Teams keeps signed in.
+tenant_host = "zilinskauniverzita.sharepoint.com"
+browser_port = 9222
+
+# Students who teach: their posts count like a teacher's.
+staff = []
+
+# Posts aimed at these groups are never important (matched without diacritics).
+ignore_audience = ["prveho rocnika", "prvakov"]
+
+# Your student number. With it, or with your name from Teams, your rows are found in tables of results.
+# It stays on this computer and no model gets it.
+[me]
+number = ""
+
+[notifications]
+quiet_from = "22:30:00"
+quiet_to = "07:00:00"
+remind_hours = [168, 48, 24, 3]
+
+# Faculty-wide boards (kind = "notices") are mostly advertising. A post is hidden unless its title
+# matches one of these. Patterns are lowercase and without diacritics.
+[boards]
+important = [
+  'studijn\w* referat', 'rektorsk\w+ voln', 'dekansk\w+ voln', 'bakalarsk\w+ (\w+ \w+ )?prac', 'zaverecn\w+ prac',
+  'statn\w+ (zaverecn\w+ )?skus', 'statnic', 'skuskov', 'rozvrh', 'harmonogram', 'zapis (do|na) ', 'skoln[eé]',
+  '(rozhodnuti|poberatel)\w* .*stipendi', 'vypadok|odstavk|nefunguje',
+]
+# Your field: listed, but without a notification. These are only an example.
+interests = ['\blinux\b|open ?source', 'programovan|programator']
+
+[files]
+root = "~/Nextcloud/School"
+max_mb = 60
+extensions = ["pdf", "pptx", "ppt", "docx", "doc", "xlsx", "xls", "ods", "odt", "txt", "md", "zip", "7z", "conf", "ipynb", "csv", "json"]
+# Other students' work, logs, VM images, recordings and private keys.
+skip = ["screenshot", "snimka obrazovky", "projekty/", "/logs/", "priklad", "/vms?/", "recording", "nahravk"]
+# Logs about all students. They are not saved, only the section with your number is kept.
+look_up = ["/logs/"]
+
+# Once a day a model looks for what the rules overlooked. When there was a mistake, a better model
+# writes new rules. They are tried on old messages first, and listed on the page Rules.
+[review]
+enabled = true
+at = "18:00:00"
+model = "claude-haiku-5-5"
+learn_model = "claude-sonnet-5-5"
+about = "a university student"
+
+# The chat in the window. A larger model understands more and costs more.
+[assistant]
+model = "claude-haiku-5-5"
+
+[replies]
+# No more drafts than this a day, it limits the tokens.
+drafts_per_day = 15
+enabled = true
+model = "claude-haiku-5-5"
+# Draft a reply when an important message waits this long.
+remind_after_hours = 3
+ignore_after_days = 5
+# Only for chats switched to "Auto" in the window.
+auto_delay_minutes = 10
+auto_daily_limit = 5
+
+# Teams work without an entry here: they get a folder with their name. An entry gives a short name and
+# tells which files go where. `team` and `path` are regular expressions. These two are only an example.
+[[subjects]]
+code = "ALG"
+team = '^Algebra 1 \[20'
+folder = "Algebra"
+other = "Other"
+routes = [
+  { path = '^Cvičenia/(\d\d) ', to = "Cvicenia/$1" },
+  { path = '^Cvičenia/', to = "Cvicenia" },
+  { path = '^Prednášky/', to = "Prednasky" },
+  { path = '^Hodnotenie/0?(\d) .*\.pdf$', to = "Zadanie_$1" },
+  { path = '^Hodnotenie/', to = "Hodnotenie" },
+  { path = '^General/[^/]+$', to = "" },
+]
+
+[[subjects]]
+code = "FYZ"
+team = 'fyzika_1$'
+folder = "Fyzika"
+other = "Other"
+routes = [
+  { path = '(?i)cvi[cč]eni', to = "Cvicenia" },
+  { path = '(?i)predn[aá][sš]k', to = "Prednasky" },
+]
+
+# A board of the whole faculty. Its files are not downloaded.
+[[subjects]]
+code = "Faculty"
+team = '^edu-fri-studenti'
+kind = "notices"

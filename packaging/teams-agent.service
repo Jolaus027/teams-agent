@@ -1,0 +1,16 @@
+[Unit]
+Description=Teams Agent: important messages, deadlines and course files from Microsoft Teams
+After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+ExecStart=%h/.local/bin/teams-agent daemon
+Restart=on-failure
+RestartSec=15
+Nice=10
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

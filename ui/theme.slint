@@ -1,0 +1,235 @@
+// Colours and small building blocks shared by every page.
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> ground: dark ? #141917 : #f4f6f4;
+    out property <color> panel: dark ? #1c2320 : #ffffff;
+    out property <color> ink: dark ? #e6ece9 : #17211d;
+    out property <color> soft: dark ? #9aa8a2 : #5a6862;
+    out property <color> line: dark ? #2e3834 : #dbe1dd;
+    out property <color> accent: dark ? #62bfa5 : #1f6f5c;
+    out property <color> accent-ink: dark ? #0d1512 : #ffffff;
+    out property <color> tint: dark ? #22332d : #e3eeea;
+    out property <color> critical: dark ? #ff8a80 : #b3261e;
+    out property <color> high: dark ? #f2c14e : #8a5a00;
+    out property <color> high-mark: dark ? #f2c14e : #e0a100;
+    out property <color> normal-mark: dark ? #56857a : #7fa99c;
+    out property <color> low-mark: dark ? #46524d : #c3ccc7;
+    out property <length> small: 13px;
+    out property <length> radius: 10px;
+    // 0 critical, 1 important, 2 normal, 3 low
+    public pure function mark(level: int) -> color {
+        return level == 0 ? critical : level == 1 ? high-mark : level == 2 ? normal-mark : low-mark;
+    }
+}
+
+// Anything that can be pressed, with the mouse, the keyboard or a screen reader.
+export component Press inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> label;
+    out property <bool> hover: touch.has-hover && root.enabled;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> focused: scope.has-focus;
+    callback clicked;
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => { root.clicked(); }
+        }
+    }
+    @children
+}
+
+export component Button inherits Press {
+    in property <string> text;
+    in property <bool> main;
+    in property <bool> quiet;
+    in property <bool> checked;
+    label: root.text;
+    accessible-checkable: root.checked;
+    accessible-checked: root.checked;
+    height: 32px;
+    min-width: caption.preferred-width + (root.quiet ? 20px : 26px);
+    horizontal-stretch: 0;
+    border-radius: 7px;
+    opacity: root.enabled ? 1 : 0.55;
+    background: root.main ? (root.hover ? Theme.accent.darker(8%) : Theme.accent)
+        : root.checked || root.hover ? Theme.tint
+        : root.quiet ? transparent : Theme.panel;
+    border-width: root.focused ? 2px : root.quiet || root.main ? 0px : 1px;
+    border-color: root.focused ? (root.main ? Theme.ink : Theme.accent) : root.hover ? Theme.accent : Theme.line;
+    caption := Text {
+        text: root.text;
+        color: root.main ? Theme.accent-ink : root.quiet && !root.hover ? Theme.soft : Theme.ink;
+        font-size: 14px;
+        font-weight: root.main ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A filter that is on or off.
+export component Chip inherits Press {
+    in property <string> text;
+    in property <bool> checked;
+    label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    height: 30px;
+    width: caption.preferred-width + 24px;
+    border-radius: 15px;
+    background: root.checked ? Theme.accent : root.hover ? Theme.tint : transparent;
+    border-width: root.focused ? 2px : 1px;
+    border-color: root.focused ? Theme.ink : root.checked || root.hover ? Theme.accent : Theme.line;
+    caption := Text {
+        text: root.text;
+        color: root.checked ? Theme.accent-ink : Theme.ink;
+        font-size: 13.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Tag inherits Rectangle {
+    in property <string> text;
+    width: caption.preferred-width + 14px;
+    height: 20px;
+    border-radius: 5px;
+    background: Theme.tint;
+    caption := Text {
+        text: root.text;
+        color: Theme.accent;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Choose one of a few words.
+export component Segments inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    // Index of the choice that deserves a warning colour, if any.
+    in property <int> loud: -1;
+    in property <string> label;
+    callback chosen(int);
+    height: 30px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for option[i] in root.options: Press {
+            label: option;
+            accessible-checkable: true;
+            accessible-checked: root.current == i;
+            min-width: caption.preferred-width + 22px;
+            border-radius: 6px;
+            border-width: self.focused ? 2px : 0px;
+            border-color: Theme.accent;
+            background: root.current == i ? (root.loud == i ? Theme.high-mark : Theme.tint) : self.hover ? Theme.ground : transparent;
+            caption := Text {
+                text: option;
+                color: root.current == i && root.loud == i ? #1b1400 : root.current == i ? Theme.ink : Theme.soft;
+                font-size: 13.5px;
+                font-weight: root.current == i ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            clicked => { root.chosen(i); }
+        }
+    }
+}
+
+// One line of a list that looks like a single card.
+export component CardRow inherits Rectangle {
+    in property <bool> first;
+    in property <bool> last;
+    in property <bool> hover;
+    background: Theme.line;
+    border-top-left-radius: root.first ? Theme.radius : 0px;
+    border-top-right-radius: self.border-top-left-radius;
+    border-bottom-left-radius: root.last ? Theme.radius : 0px;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+    Rectangle {
+        x: 1px;
+        y: root.first ? 1px : 0px;
+        width: root.width - 2px;
+        height: root.height - (root.first ? 2px : 1px);
+        background: root.hover ? Theme.tint : Theme.panel;
+        border-top-left-radius: root.first ? Theme.radius - 1px : 0px;
+        border-top-right-radius: self.border-top-left-radius;
+        border-bottom-left-radius: root.last ? Theme.radius - 1px : 0px;
+        border-bottom-right-radius: self.border-bottom-left-radius;
+    }
+    @children
+}
+
+// The coloured bar that shows how important a line is.
+export component Mark inherits Rectangle {
+    in property <int> level;
+    Rectangle {
+        x: 7px;
+        y: 9px;
+        width: 4px;
+        height: root.height - 18px;
+        border-radius: 2px;
+        background: Theme.mark(root.level);
+    }
+}
+
+export component Heading inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> hint;
+    height: 50px;
+    padding-top: 18px;
+    padding-left: 2px;
+    spacing: 8px;
+    Text {
+        text: root.text;
+        color: Theme.soft;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    Text {
+        text: root.hint;
+        color: Theme.soft;
+        font-size: Theme.small;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    @children
+    Rectangle { horizontal-stretch: 1; }
+}
+
+export component Lead inherits Text {
+    color: Theme.soft;
+    wrap: word-wrap;
+    font-size: 14px;
+}
