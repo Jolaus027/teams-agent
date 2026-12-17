@@ -154,7 +154,8 @@ asks it over a socket in `$XDG_RUNTIME_DIR/teams-agent`, so closing it frees the
 
 | | |
 |---|---|
-| `src/engine.rs` | what happens on every sync |
+| `src/engine.rs` | what happens on every sync: messages, notifications, replies |
+| `src/files.rs` | course files and the results in them: download, read, announce |
 | `src/assistant.rs` | the talk: what the model sees, and what its wishes may do |
 | `src/classify.rs` | the fixed rules, and how learned ones are added |
 | `src/results.rs` | finds the user in tables and logs |

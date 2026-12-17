@@ -8,6 +8,7 @@ mod dates;
 mod desktop;
 mod docs;
 mod engine;
+mod files;
 mod library;
 mod mcp;
 mod notify;
