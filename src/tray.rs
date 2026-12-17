@@ -26,8 +26,9 @@ impl ksni::Tray for Tray {
         "teams-agent".into()
     }
 
+    // Always visible: Plasma hides a passive icon, and then the service looks as if it did not start.
     fn status(&self) -> ksni::Status {
-        if self.important + self.drafts > 0 { ksni::Status::Active } else { ksni::Status::Passive }
+        ksni::Status::Active
     }
 
     fn tool_tip(&self) -> ksni::ToolTip {
